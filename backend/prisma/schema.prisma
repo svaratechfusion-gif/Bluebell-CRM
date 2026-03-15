@@ -1,0 +1,113 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── User Roles ────────────────────────────────────────────────────
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  SALES_MANAGER
+  SALES_AGENT
+  FINANCE
+  AUDITOR
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+  SUSPENDED
+  PENDING
+}
+
+// ─── Users Table ───────────────────────────────────────────────────
+model User {
+  id                  String       @id @default(uuid())
+  name                String
+  email               String       @unique
+  phone               String?
+  passwordHash        String       @map("password_hash")
+  role                UserRole     @default(SALES_AGENT)
+  status              UserStatus   @default(PENDING)
+
+  // 2FA fields
+  twoFactorEnabled    Boolean      @default(false) @map("two_factor_enabled")
+  twoFactorSecret     String?      @map("two_factor_secret")
+  twoFactorMethod     String?      @map("two_factor_method") // "authenticator" | "sms" | "email"
+  backupCodes         String[]     @default([]) @map("backup_codes")
+
+  // Device & session tracking
+  registeredDevices   String[]     @default([]) @map("registered_devices")
+  lastLoginAt         DateTime?    @map("last_login_at")
+  lastLoginIp         String?      @map("last_login_ip")
+  failedLoginAttempts Int          @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime?    @map("locked_until")
+
+  createdAt           DateTime     @default(now()) @map("created_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  sessions            Session[]
+  activityLogs        ActivityLog[]
+  securityAlerts      SecurityAlert[]
+
+  @@map("users")
+}
+
+// ─── Sessions Table ────────────────────────────────────────────────
+model Session {
+  id            String    @id @default(uuid())
+  userId        String    @map("user_id")
+  token         String    @unique
+  refreshToken  String?   @unique @map("refresh_token")
+  ipAddress     String?   @map("ip_address")
+  userAgent     String?   @map("user_agent")
+  deviceId      String?   @map("device_id")
+  isActive      Boolean   @default(true) @map("is_active")
+  expiresAt     DateTime  @map("expires_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// ─── Activity Logs ─────────────────────────────────────────────────
+model ActivityLog {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  action      String
+  details     String?
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  deviceId    String?  @map("device_id")
+  timestamp   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, timestamp])
+  @@map("activity_logs")
+}
+
+// ─── Security Alerts ───────────────────────────────────────────────
+model SecurityAlert {
+  id          String   @id @default(uuid())
+  userId      String?  @map("user_id")
+  alertType   String   @map("alert_type")
+  severity    String   @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  message     String
+  metadata    Json?
+  resolved    Boolean  @default(false)
+  resolvedBy  String?  @map("resolved_by")
+  resolvedAt  DateTime? @map("resolved_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([alertType, createdAt])
+  @@map("security_alerts")
+}
